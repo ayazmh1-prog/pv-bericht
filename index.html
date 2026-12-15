@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>تقارير العمل PV</title>
+  <meta name="theme-color" content="#0f1115">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="PV-Bericht">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>☀️ تقارير العمل</h1>
+    <button id="btnHistory" class="btn ghost" type="button">🗂️ السجل</button>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="AC" role="tab" type="button">AC</button>
+    <button class="tab" data-tab="DC" role="tab" type="button">DC</button>
+  </nav>
+
+  <main>
+    <div id="editBanner" class="banner" hidden>✏️ أنت تعدّل تقريراً محفوظاً — <button id="btnStopEdit" class="link" type="button">تقرير جديد بدلاً من ذلك</button></div>
+
+    <!-- 1. Screenshot -->
+    <section class="card">
+      <h2>١. لقطة شاشة الموعد</h2>
+      <label class="btn primary big file">
+        📷 رفع لقطة الشاشة
+        <input id="fileInput" type="file" accept="image/*" hidden>
+      </label>
+      <div id="ocrBox" class="ocr" hidden>
+        <div class="progress"><div id="ocrBar"></div></div>
+        <p id="ocrStatus" class="muted"></p>
+      </div>
+      <p class="muted small">🔒 تتم قراءة الصورة على جهازك فقط ولا تُرسل إلى أي خادم ولا تُحفظ.</p>
+    </section>
+
+    <!-- 2. Kundendaten -->
+    <section class="card">
+      <h2>٢. بيانات العميل</h2>
+      <p class="muted small">الحقول الصفراء لم تُقرأ من الصورة — أكملها يدوياً.</p>
+      <div class="grid">
+        <label class="field full">الزبون (Kunde)
+          <input id="c_kunde" data-c="kunde" dir="auto" autocomplete="off">
+        </label>
+        <label class="field">التاريخ من
+          <input id="c_von" data-c="von" type="date">
+        </label>
+        <label class="field">إلى <span class="muted small">(فارغ = يوم واحد)</span>
+          <input id="c_bis" data-c="bis" type="date" data-optional="1">
+        </label>
+        <label class="field full">العنوان (Adresse)
+          <input id="c_adresse" data-c="adresse" dir="auto" autocomplete="off" placeholder="Straße Nr., PLZ Ort">
+        </label>
+        <label class="field">القدرة kWp
+          <input id="c_kwp" data-c="kwp" inputmode="decimal" dir="ltr" autocomplete="off">
+        </label>
+        <label class="field">البطارية kWh
+          <input id="c_kwh" data-c="kwh" inputmode="decimal" dir="ltr" autocomplete="off">
+        </label>
+        <label class="field">عدد الألواح
+          <input id="c_module" data-c="module" inputmode="numeric" dir="ltr" autocomplete="off">
+        </label>
+      </div>
+    </section>
+
+    <!-- 3. Arbeiten -->
+    <section class="card">
+      <h2>٣. الأعمال المنجزة <span id="tabLabel" class="pill">AC</span></h2>
+      <label class="switch">
+        <input id="abschluss" type="checkbox">
+        <span class="slider"></span>
+        <span>اختتام المشروع <span class="muted">(Abschluss)</span></span>
+      </label>
+      <p class="muted small">لا شيء محدد مسبقاً — حدّد فقط ما تم تنفيذه فعلاً (تُكتب الفاتورة على أساسه).</p>
+      <div id="items" class="items"></div>
+      <button id="btnAddCustom" class="btn ghost big" type="button">➕ إضافة سطر خاص</button>
+    </section>
+
+    <!-- 4. Vorschau -->
+    <section class="card">
+      <h2>٤. المعاينة</h2>
+      <pre id="preview" class="preview" dir="ltr" lang="de"></pre>
+      <p id="errorHint" class="error" hidden></p>
+      <button id="btnSave" class="btn ghost big" type="button">💾 حفظ في السجل</button>
+      <button id="btnReset" class="btn danger-ghost big" type="button">🧹 تقرير جديد</button>
+    </section>
+  </main>
+
+  <footer class="actions">
+    <button id="btnCopy" class="btn primary big" type="button">📋 نسخ</button>
+    <button id="btnShare" class="btn whatsapp big" type="button">💬 WhatsApp</button>
+  </footer>
+
+  <!-- Verlauf -->
+  <div id="historyPanel" class="panel" hidden>
+    <div class="panel-head">
+      <h2>🗂️ سجل التقارير</h2>
+      <button id="btnCloseHistory" class="btn ghost" type="button">✕ إغلاق</button>
+    </div>
+    <input id="historySearch" class="search" type="search" placeholder="🔍 بحث باسم الزبون" dir="auto">
+    <p class="muted small">يُحفظ السجل على هذا الجهاز فقط.</p>
+    <ul id="historyList" class="history"></ul>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="parser.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

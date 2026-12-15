@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>PV-Bericht Tests</title>
+<style>body{font:14px monospace;background:#111;color:#ddd;padding:16px}.ok{color:#4c4}.fail{color:#f55}pre{white-space:pre-wrap}</style>
+</head>
+<body>
+<h1>PV-Bericht – Logiktests</h1>
+<div id="out"></div>
+<script src="../parser.js"></script>
+<script>
+const out = document.getElementById('out');
+const results = [];
+function eq(name, got, exp) {
+  const ok = JSON.stringify(got) === JSON.stringify(exp);
+  results.push({ name, ok });
+  const d = document.createElement('pre');
+  d.className = ok ? 'ok' : 'fail';
+  d.textContent = (ok ? '✔ ' : '✘ ') + name + (ok ? '' : '\n   erwartet: ' + JSON.stringify(exp) + '\n   erhalten: ' + JSON.stringify(got));
+  out.appendChild(d);
+}
+const P = PVB;
+
+/* --- Parser: Beispiel aus der Aufgabe --- */
+const SAMPLE = `Montag, 14.12.2026 – Dienstag, 15.12.2026
+Musterstraße 1, 12345 Musterstadt
+Kundenname: Max & Erika Muster
+Leistung: 12,48 kWp - 9,74 kWh
+26 × Bauer BS-480Wp Glas-Glas Full Black (480 Wp)
+1 × EcoFlow Ocean 2 LFP Batterie 10 kWh (9,74 kWh)`;
+eq('Beispiel komplett', P.parseAppointment(SAMPLE), {
+  kunde: 'Max & Erika Muster', von: '2026-12-14', bis: '2026-12-15',
+  adresse: 'Musterstraße 1, 12345 Musterstadt', kwp: '12,48', kwh: '9,74', module: '26' });
+
+/* typische OCR-Abweichungen */
+const OCR = `Montag, 14.12.2026 - Dienstag, 15.12.2026
+Musterstraße 1 , 12345 Musterstadt
+Kundenname : Max & Erika Muster
+Leistung: 12,48 kWp — 9,74 kWh
+26 x Bauer BS-480Wp ... (480 Wp)
+1 x EcoFlow Ocean 2 LFP Batterie 10 kWh (9,74 kWh)`;
+const o = P.parseAppointment(OCR);
+eq('OCR: x statt ×', o.module, '26');
+eq('OCR: Bindestrich statt Halbgeviert', [o.von, o.bis], ['2026-12-14', '2026-12-15']);
+eq('OCR: Leerzeichen vor Komma', o.adresse, 'Musterstraße 1, 12345 Musterstadt');
+eq('OCR: Leerzeichen vor Doppelpunkt', o.kunde, 'Max & Erika Muster');
+
+/* Nichts erfinden */
+eq('Leerer Text', P.parseAppointment(''), { kunde: '', von: '', bis: '', adresse: '', kwp: '', kwh: '', module: '' });
+const partial = P.parseAppointment('Mittwoch, 16.12.2026\nKundenname: Hans Meier\nLeistung: 8,2 kWp');
+eq('Teilweise: nur ein Tag', [partial.von, partial.bis], ['2026-12-16', '']);
+eq('Teilweise: kein Speicher/Adresse/Module', [partial.kwh, partial.adresse, partial.module], ['', '', '']);
+eq('Ungültiges Datum wird ignoriert', P.parseAppointment('Montag, 32.13.2026').von, '');
+eq('Adresse zweizeilig', P.parseAppointment('Hauptstr. 12a\n80331 München').adresse, 'Hauptstr. 12a, 80331 München');
+
+/* --- Nachricht AC --- */
+const cust = { kunde: 'Max & Erika Muster', von: '2026-12-14', bis: '2026-12-15', adresse: 'Musterstraße 1, 12345 Musterstadt' };
+let ac = P.emptyTab();
+eq('AC: nichts angehakt → keine Zeilen', P.evaluateTab('AC', ac).lines, []);
+ac.checked.ac_install = true;
+ac.values.ac_install = { kwp: '12,48', kwh: '9,74' };
+eq('AC: Speicherauswahl fehlt → Fehler', P.evaluateTab('AC', ac).errors, [{ id: 'ac_install', field: 'sp' }]);
+ac.values.ac_install.sp = 'inkl';
+eq('AC: inkl. Speicher', P.evaluateTab('AC', ac).lines[0], 'AC-Installation der PV-Anlage (12,48 kWp) inkl. Batteriespeicher (9,74 kWh).');
+ac.values.ac_install.sp = 'vorerst';
+eq('AC: vorerst nicht', P.evaluateTab('AC', ac).lines[0], 'AC-Installation der PV-Anlage (12,48 kWp), Batteriespeicher vorerst nicht installiert.');
+ac.values.ac_install.sp = 'ohne';
+eq('AC: ohne Speicher', P.evaluateTab('AC', ac).lines[0], 'AC-Installation der PV-Anlage (12,48 kWp).');
+ac.values.ac_install = { sp: 'inkl', kwp: '12,48', kwh: '' };
+eq('AC: inkl. ohne kWh → Fehler', P.evaluateTab('AC', ac).errors, [{ id: 'ac_install', field: 'kwh' }]);
+ac.values.ac_install = { sp: 'ohne', kwp: '12,48', kwh: '' };
+eq('AC: ohne → kWh nicht nötig', P.evaluateTab('AC', ac).errors, []);
+ac.checked.ac_zs = true; ac.checked.ac_uess = true;
+ac.checked.ac_zuleitung = true; ac.values.ac_zuleitung = { von: 'vom Hausanschlusskasten', m: '' };
+eq('AC: leere Lücke Zuleitung → Fehler', P.evaluateTab('AC', ac).errors, [{ id: 'ac_zuleitung', field: 'm' }]);
+ac.values.ac_zuleitung.m = '15';
+ac.checked.ac_steckdose = true; ac.values.ac_steckdose = { n: '2', wo: 'Technikraum' };
+ac.checked.ac_wallbox = true; ac.values.ac_wallbox = { kw: '11' };
+ac.custom = [{ id: 'c_1', text: 'Einweisung des Kunden.', checked: true }, { id: 'c_2', text: 'nicht angehakt', checked: false }];
+eq('AC: komplette Nachricht', P.buildMessage(cust, 'AC', ac), [
+  'Kunde: Max & Erika Muster',
+  'Datum: 14.12.2026 – 15.12.2026',
+  'Adresse: Musterstraße 1, 12345 Musterstadt',
+  '',
+  'Durchgeführte Arbeiten (AC):',
+  '',
+  '- AC-Installation der PV-Anlage (12,48 kWp).',
+  '- Montage eines neuen Zählerschranks inkl. Vorbereitung nach §14a EnWG.',
+  '- Montage und Anschluss des Überspannungsschutzes (ÜSS).',
+  '- Verlegung einer neuen Zuleitung zum neuen Zählerschrank vom Hausanschlusskasten (ca. 15 m).',
+  '- Montage einer 2-fach Aufputzsteckdose (Technikraum).',
+  '- Montage und Anschluss einer Wallbox (11 kW).',
+  '- Einweisung des Kunden.',
+].join('\n'));
+ac.custom.push({ id: 'c_3', text: '  ', checked: true });
+eq('AC: leere eigene Zeile angehakt → Fehler', P.evaluateTab('AC', ac).errors, [{ id: 'c_3', field: 'text' }]);
+
+/* --- Nachricht DC + Singular/Plural --- */
+let dc = P.emptyTab();
+dc.checked.dc_schraeg = true; dc.values.dc_schraeg = { n: '26', s: '2' };
+dc.checked.dc_rest = true; dc.values.dc_rest = { n: '4', grund: 'fehlender Dachhaken' };
+dc.checked.dc_kollektoren = true; dc.values.dc_kollektoren = { n: '3' };
+dc.abschluss = true;
+eq('DC: Nachricht mit Abschluss, ein Tag', P.buildMessage({ ...cust, bis: '' }, 'DC', dc), [
+  'Kunde: Max & Erika Muster',
+  'Datum: 14.12.2026 (Abschluss)',
+  'Adresse: Musterstraße 1, 12345 Musterstadt',
+  '',
+  'Durchgeführte Arbeiten (DC):',
+  '',
+  '- Montage von 26 PV-Modulen auf dem Schrägdach auf 2 Dachseiten.',
+  '- Die restlichen 4 PV-Module konnten aufgrund fehlender Dachhaken nicht montiert werden.',
+  '- Demontage von 3 Kollektoren und Transport vom Dach auf den Boden.',
+].join('\n'));
+dc.values.dc_schraeg = { n: '1', s: '1' };
+dc.values.dc_rest.n = '1';
+dc.values.dc_kollektoren.n = '1';
+dc.checked.dc_flach = true; dc.values.dc_flach = { n: '1' };
+eq('DC: Singular', P.evaluateTab('DC', dc).lines, [
+  'Montage von 1 PV-Modul auf dem Schrägdach auf 1 Dachseite.',
+  'Montage von 1 PV-Modul auf dem Flachdach.',
+  'Das restliche PV-Modul konnte aufgrund fehlender Dachhaken nicht montiert werden.',
+  'Demontage von 1 Kollektor und Transport vom Dach auf den Boden.',
+]);
+eq('Gleiches Datum von/bis → nur ein Datum', P.formatDate({ von: '2026-12-14', bis: '2026-12-14' }, false), '14.12.2026');
+eq('Abschluss bei zwei Tagen', P.formatDate({ von: '2026-12-14', bis: '2026-12-15' }, true), '14.12.2026 – 15.12.2026 (Abschluss)');
+
+const failed = results.filter((r) => !r.ok).length;
+const h = document.createElement('h2');
+h.className = failed ? 'fail' : 'ok';
+h.textContent = `${results.length - failed}/${results.length} bestanden`;
+out.prepend(h);
+window.__testResult = { total: results.length, failed };
+</script>
+</body>
+</html>

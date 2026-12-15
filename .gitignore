@@ -1,0 +1,13 @@
+# Niemals Screenshots oder Kundendaten ins Repository
+*.jpg
+*.jpeg
+*.heic
+*.heif
+*.webp
+*.png
+!icons/*.png
+screenshots/
+kunden/
+*.csv
+*.json
+!manifest.webmanifest
